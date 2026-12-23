@@ -3,6 +3,7 @@ using System.Text.Json;
 using BLL.Helper;
 using BLL.Interfaces;
 using DAL.Interfaces;
+using Model;
 using Model.Entities;
 
 namespace BLL;
@@ -40,5 +41,17 @@ public class AuditLogBusiness : IAuditLogBusiness
             XayRaLuc = DateTime.UtcNow
         };
         return _repo.AddAsync(entry);
+    }
+
+    public async Task<PagedResult<AuditLogModel>> SearchAsync(AuditLogQuery q)
+    {
+        var (items, total) = await _repo.SearchAsync(q);
+        return new PagedResult<AuditLogModel>
+        {
+            Items = items.Select(x => x.ToModel()).ToList(),
+            Total = total,
+            Page = Math.Max(q.Page, 1),
+            PageSize = q.Take
+        };
     }
 }

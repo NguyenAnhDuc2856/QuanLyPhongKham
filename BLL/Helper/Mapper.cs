@@ -39,4 +39,32 @@ internal static class Mapper
         NgayCapNhat = b.NgayCapNhat,
         RowVersion = Convert.ToBase64String(b.RowVersion)
     };
+
+    public static BacSiModel ToModel(this BacSi b) => new()
+    {
+        MaBacSi = b.MaBacSi,
+        MaNguoiDung = b.MaNguoiDung,
+        HoTen = b.NguoiDung?.HoTen ?? "",
+        Email = b.NguoiDung?.Email ?? "",
+        SoDienThoai = b.NguoiDung?.SoDienThoai,
+        ChuyenKhoa = b.ChuyenKhoa,
+        SoChungChiHanhNghe = b.SoChungChiHanhNghe,
+        PhiKham = b.PhiKham,
+        DangHoatDong = b.DangHoatDong
+    };
+
+    public static AuditLogModel ToModel(this NhatKyHoatDong n) => new()
+    {
+        MaNhatKy = n.MaNhatKy,
+        MaNguoiDung = n.MaNguoiDung,
+        HanhDong = n.HanhDong,
+        DoiTuong = n.DoiTuong,
+        MaDoiTuong = n.MaDoiTuong,
+        MaBenhNhan = n.MaBenhNhan,
+        DuLieuTruoc = n.DuLieuTruoc,
+        DuLieuSau = n.DuLieuSau,
+        DiaChiIp = n.DiaChiIp,
+        MaTheoDoi = n.MaTheoDoi,
+        XayRaLuc = n.XayRaLuc
+    };
 }

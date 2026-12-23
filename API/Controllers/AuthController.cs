@@ -35,4 +35,11 @@ public class AuthController : BaseApiController
     [HttpGet("me")]
     public async Task<ActionResult<ResponseModel<UserModel>>> Me()
         => Ok(ResponseModel.Ok(await _auth.GetMeAsync()));
+
+    [HttpPost("change-password")]
+    public async Task<ActionResult<ResponseModel<object?>>> ChangePassword([FromBody] ChangePasswordModel model)
+    {
+        await _auth.ChangePasswordAsync(model);
+        return Ok(ResponseModel.Ok<object?>(null, "Đổi mật khẩu thành công. Vui lòng đăng nhập lại."));
+    }
 }

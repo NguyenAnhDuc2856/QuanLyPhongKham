@@ -1,6 +1,8 @@
-using System.Data;
+using System.Text;
 using Dapper;
+using DAL.Helper;
 using DAL.Interfaces;
+using Microsoft.Data.SqlClient;
 using Model;
 using Model.Entities;
 
@@ -8,186 +10,204 @@ namespace DAL;
 
 public class UserRepository : IUserRepository
 {
-    private readonly IDbConnectionFactory _factory;
-    public UserRepository(IDbConnectionFactory factory) => _factory = factory;
-
-    public async Task<NguoiDung?> GetByIdAsync(int id)
+    private static readonly string[] Cols =
     {
-        using var conn = _factory.Create();
-        var user = await conn.QueryFirstOrDefaultAsync<NguoiDung>(
-            "SELECT * FROM nguoi_dung WHERE ma_nguoi_dung = @id AND da_xoa = 0", new { id });
-        if (user != null) await LoadRelationsAsync(conn, new List<NguoiDung> { user });
-        return user;
+        "ma_nguoi_dung", "ten_dang_nhap", "ho_ten", "email", "so_dien_thoai", "mat_khau_bam",
+        "dang_hoat_dong", "so_lan_dang_nhap_sai", "khoa_den_luc", "ngay_tao", "ngay_cap_nhat", "da_xoa"
+    };
+    private static readonly string SelectCols = string.Join(", ", Cols.Select(c => "u." + c));
+
+    private readonly IDbConnectionFactory _db;
+    public UserRepository(IDbConnectionFactory db) => _db = db;
+
+    public Task<NguoiDung?> GetByIdAsync(int id)
+        => GetOneAsync("u.ma_nguoi_dung = @id", new { id });
+
+    public Task<NguoiDung?> GetByUsernameAsync(string tenDangNhap)
+        => GetOneAsync("u.ten_dang_nhap = @tenDangNhap", new { tenDangNhap });
+
+    private async Task<NguoiDung?> GetOneAsync(string where, object param)
+    {
+        await using var conn = await _db.OpenAsync();
+        var u = await conn.QuerySingleOrDefaultAsync<NguoiDung>(
+            $"SELECT {SelectCols} FROM dbo.nguoi_dung u WHERE u.da_xoa = 0 AND {where}", param);
+        if (u != null) await LoadRelationsAsync(conn, new List<NguoiDung> { u });
+        return u;
     }
 
-    public async Task<NguoiDung?> GetByUsernameAsync(string tenDangNhap)
-    {
-        using var conn = _factory.Create();
-        var user = await conn.QueryFirstOrDefaultAsync<NguoiDung>(
-            "SELECT * FROM nguoi_dung WHERE ten_dang_nhap = @tenDangNhap AND da_xoa = 0", new { tenDangNhap });
-        if (user != null) await LoadRelationsAsync(conn, new List<NguoiDung> { user });
-        return user;
-    }
-
-    // ten_dang_nhap UNIQUE nên tính cả tài khoản đã xóa mềm
+    // ten_dang_nhap UNIQUE không lọc da_xoa => tính cả tài khoản đã xóa mềm
     public async Task<bool> UsernameExistsAsync(string tenDangNhap)
     {
-        using var conn = _factory.Create();
+        await using var conn = await _db.OpenAsync();
         return await conn.ExecuteScalarAsync<int>(
-            "SELECT COUNT(1) FROM nguoi_dung WHERE ten_dang_nhap = @tenDangNhap", new { tenDangNhap }) > 0;
+            "SELECT COUNT(1) FROM dbo.nguoi_dung WHERE ten_dang_nhap = @tenDangNhap", new { tenDangNhap }) > 0;
     }
 
     public async Task<bool> EmailExistsAsync(string email, int? excludeId = null)
     {
-        using var conn = _factory.Create();
+        await using var conn = await _db.OpenAsync();
         return await conn.ExecuteScalarAsync<int>(
-            @"SELECT COUNT(1) FROM nguoi_dung
-              WHERE email = @email AND da_xoa = 0 AND (@excludeId IS NULL OR ma_nguoi_dung <> @excludeId)",
+            @"SELECT COUNT(1) FROM dbo.nguoi_dung
+              WHERE da_xoa = 0 AND email = @email AND (@excludeId IS NULL OR ma_nguoi_dung <> @excludeId)",
             new { email, excludeId }) > 0;
     }
 
     public async Task<(List<NguoiDung> Items, int Total)> SearchAsync(PagingQuery q, string? role)
     {
-        var where = "WHERE u.da_xoa = 0";
-        if (!string.IsNullOrWhiteSpace(q.Keyword))
-            where += @" AND (u.ho_ten LIKE @keyword OR u.ten_dang_nhap LIKE @keyword
-                        OR u.email LIKE @keyword OR u.so_dien_thoai LIKE @keyword)";
-        if (!string.IsNullOrWhiteSpace(role))
-            where += @" AND EXISTS (SELECT 1 FROM nguoi_dung_vai_tro v
-                                    WHERE v.ma_nguoi_dung = u.ma_nguoi_dung AND v.ma_vai_tro = @role)";
+        var where = new StringBuilder("WHERE u.da_xoa = 0");
+        var p = new DynamicParameters();
 
-        // chỉ cho sắp xếp theo các cột cố định để tránh SQL injection
-        var column = q.SortBy?.ToLowerInvariant() switch
+        if (!string.IsNullOrWhiteSpace(q.Keyword))
+        {
+            where.Append(@" AND (u.ho_ten LIKE @k ESCAPE '\' OR u.ten_dang_nhap LIKE @k ESCAPE '\'
+                              OR u.email LIKE @k ESCAPE '\' OR u.so_dien_thoai LIKE @k ESCAPE '\')");
+            p.Add("k", SqlHelper.Like(q.Keyword));
+        }
+        if (!string.IsNullOrWhiteSpace(role))
+        {
+            where.Append(@" AND EXISTS (SELECT 1 FROM dbo.nguoi_dung_vai_tro r
+                                        WHERE r.ma_nguoi_dung = u.ma_nguoi_dung AND r.ma_vai_tro = @role)");
+            p.Add("role", role);
+        }
+
+        // Chỉ cho sắp xếp theo cột nằm trong danh sách cho phép (chống SQL injection)
+        var orderCol = q.SortBy?.ToLowerInvariant() switch
         {
             "hoten" => "u.ho_ten",
             "tendangnhap" => "u.ten_dang_nhap",
             "email" => "u.email",
             _ => "u.ngay_tao"
         };
-        var direction = q.Desc ? "DESC" : "ASC";
+        var dir = q.Desc ? "DESC" : "ASC";
+        p.Add("skip", q.Skip);
+        p.Add("take", q.Take);
 
-        var param = new { keyword = $"%{q.Keyword?.Trim()}%", role, skip = q.Skip, take = q.Take };
+        var sql = $@"SELECT COUNT(*) FROM dbo.nguoi_dung u {where};
+                     SELECT {SelectCols} FROM dbo.nguoi_dung u {where}
+                     ORDER BY {orderCol} {dir}, u.ma_nguoi_dung
+                     OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY;";
 
-        using var conn = _factory.Create();
-        var total = await conn.ExecuteScalarAsync<int>($"SELECT COUNT(1) FROM nguoi_dung u {where}", param);
-        var items = (await conn.QueryAsync<NguoiDung>(
-            $@"SELECT u.* FROM nguoi_dung u {where}
-               ORDER BY {column} {direction}, u.ma_nguoi_dung
-               OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY", param)).ToList();
-
+        await using var conn = await _db.OpenAsync();
+        using var multi = await conn.QueryMultipleAsync(sql, p);
+        var total = await multi.ReadSingleAsync<int>();
+        var items = (await multi.ReadAsync<NguoiDung>()).ToList();
         await LoadRelationsAsync(conn, items);
         return (items, total);
     }
 
-    public async Task AddAsync(NguoiDung user)
+    public async Task AddAsync(NguoiDung u)
     {
-        using var conn = _factory.Create();
-        await conn.OpenAsync();
-        using var tran = conn.BeginTransaction();
+        await using var conn = await _db.OpenAsync();
+        await using var tx = await conn.BeginTransactionAsync();
 
-        user.MaNguoiDung = await conn.ExecuteScalarAsync<int>(
-            @"INSERT INTO nguoi_dung (ten_dang_nhap, ho_ten, email, so_dien_thoai, mat_khau_bam, dang_hoat_dong, ngay_tao)
+        u.MaNguoiDung = await conn.ExecuteScalarAsync<int>(
+            @"INSERT INTO dbo.nguoi_dung
+                (ten_dang_nhap, ho_ten, email, so_dien_thoai, mat_khau_bam, dang_hoat_dong,
+                 so_lan_dang_nhap_sai, khoa_den_luc, ngay_tao, da_xoa)
               OUTPUT INSERTED.ma_nguoi_dung
-              VALUES (@TenDangNhap, @HoTen, @Email, @SoDienThoai, @MatKhauBam, @DangHoatDong, @NgayTao)",
-            user, tran);
+              VALUES (@TenDangNhap, @HoTen, @Email, @SoDienThoai, @MatKhauBam, @DangHoatDong,
+                      @SoLanDangNhapSai, @KhoaDenLuc, @NgayTao, 0)", u, tx);
 
-        await SaveRolesAndProfilesAsync(conn, tran, user);
-        tran.Commit();
+        foreach (var v in u.VaiTros) v.MaNguoiDung = u.MaNguoiDung;
+        await InsertRolesAsync(conn, tx, u.VaiTros);
+        await UpsertProfilesAsync(conn, tx, u);
+
+        await tx.CommitAsync();
     }
 
-    public async Task UpdateAsync(NguoiDung user)
+    public async Task UpdateAsync(NguoiDung u, bool syncRoles = false)
     {
-        using var conn = _factory.Create();
-        await conn.OpenAsync();
-        using var tran = conn.BeginTransaction();
+        await using var conn = await _db.OpenAsync();
+        await using var tx = await conn.BeginTransactionAsync();
 
         await conn.ExecuteAsync(
-            @"UPDATE nguoi_dung
-              SET ho_ten = @HoTen, email = @Email, so_dien_thoai = @SoDienThoai,
-                  dang_hoat_dong = @DangHoatDong, ngay_cap_nhat = @NgayCapNhat
-              WHERE ma_nguoi_dung = @MaNguoiDung",
-            user, tran);
+            @"UPDATE dbo.nguoi_dung
+              SET ho_ten = @HoTen, email = @Email, so_dien_thoai = @SoDienThoai, mat_khau_bam = @MatKhauBam,
+                  dang_hoat_dong = @DangHoatDong, so_lan_dang_nhap_sai = @SoLanDangNhapSai,
+                  khoa_den_luc = @KhoaDenLuc, ngay_cap_nhat = @NgayCapNhat, da_xoa = @DaXoa
+              WHERE ma_nguoi_dung = @MaNguoiDung", u, tx);
 
-        await SaveRolesAndProfilesAsync(conn, tran, user);
-        tran.Commit();
-    }
+        if (syncRoles)
+        {
+            var want = u.VaiTros.Select(v => v.MaVaiTro).ToList();
+            var current = (await conn.QueryAsync<string>(
+                "SELECT ma_vai_tro FROM dbo.nguoi_dung_vai_tro WHERE ma_nguoi_dung = @id",
+                new { id = u.MaNguoiDung }, tx)).ToList();
 
-    public async Task UpdateLoginStateAsync(NguoiDung user)
-    {
-        using var conn = _factory.Create();
-        await conn.ExecuteAsync(
-            @"UPDATE nguoi_dung SET so_lan_dang_nhap_sai = @SoLanDangNhapSai, khoa_den_luc = @KhoaDenLuc
-              WHERE ma_nguoi_dung = @MaNguoiDung", user);
+            var remove = current.Except(want).ToList();
+            if (remove.Count > 0)
+                await conn.ExecuteAsync(
+                    "DELETE FROM dbo.nguoi_dung_vai_tro WHERE ma_nguoi_dung = @id AND ma_vai_tro IN @remove",
+                    new { id = u.MaNguoiDung, remove }, tx);
+
+            var add = u.VaiTros.Where(v => !current.Contains(v.MaVaiTro)).ToList();
+            foreach (var v in add) v.MaNguoiDung = u.MaNguoiDung;
+            await InsertRolesAsync(conn, tx, add);
+
+            await UpsertProfilesAsync(conn, tx, u);
+        }
+
+        await tx.CommitAsync();
     }
 
     // ---------------- private ----------------
+    private static Task InsertRolesAsync(SqlConnection conn, System.Data.Common.DbTransaction tx, IEnumerable<NguoiDungVaiTro> roles)
+        => conn.ExecuteAsync(
+            "INSERT INTO dbo.nguoi_dung_vai_tro (ma_nguoi_dung, ma_vai_tro, ngay_gan) VALUES (@MaNguoiDung, @MaVaiTro, @NgayGan)",
+            roles.Select(r => new { r.MaNguoiDung, r.MaVaiTro, r.NgayGan }).ToList(), tx);
 
-    // Lấy vai trò, hồ sơ bác sĩ/dược sĩ cho cả danh sách trong 1 lần (tránh query từng người)
-    private static async Task LoadRelationsAsync(IDbConnection conn, List<NguoiDung> users)
+    private static async Task UpsertProfilesAsync(SqlConnection conn, System.Data.Common.DbTransaction tx, NguoiDung u)
     {
-        if (users.Count == 0) return;
-        var ids = users.Select(x => x.MaNguoiDung).ToArray();
-
-        using var multi = await conn.QueryMultipleAsync(
-            @"SELECT * FROM nguoi_dung_vai_tro WHERE ma_nguoi_dung IN @ids;
-              SELECT * FROM bac_si WHERE ma_nguoi_dung IN @ids;
-              SELECT * FROM duoc_si WHERE ma_nguoi_dung IN @ids;", new { ids });
-
-        var roles = (await multi.ReadAsync<NguoiDungVaiTro>()).ToList();
-        var doctors = (await multi.ReadAsync<BacSi>()).ToList();
-        var pharmacists = (await multi.ReadAsync<DuocSi>()).ToList();
-
-        foreach (var u in users)
+        if (u.BacSi != null)
         {
-            u.VaiTros = roles.Where(x => x.MaNguoiDung == u.MaNguoiDung).ToList();
-            u.BacSi = doctors.FirstOrDefault(x => x.MaNguoiDung == u.MaNguoiDung);
-            u.DuocSi = pharmacists.FirstOrDefault(x => x.MaNguoiDung == u.MaNguoiDung);
+            u.BacSi.MaNguoiDung = u.MaNguoiDung;
+            if (u.BacSi.MaBacSi == 0)
+                u.BacSi.MaBacSi = await conn.ExecuteScalarAsync<int>(
+                    @"INSERT INTO dbo.bac_si (ma_nguoi_dung, chuyen_khoa, so_chung_chi_hanh_nghe, phi_kham, dang_hoat_dong)
+                      OUTPUT INSERTED.ma_bac_si
+                      VALUES (@MaNguoiDung, @ChuyenKhoa, @SoChungChiHanhNghe, @PhiKham, @DangHoatDong)", u.BacSi, tx);
+            else
+                await conn.ExecuteAsync(
+                    @"UPDATE dbo.bac_si SET chuyen_khoa = @ChuyenKhoa, so_chung_chi_hanh_nghe = @SoChungChiHanhNghe,
+                             phi_kham = @PhiKham, dang_hoat_dong = @DangHoatDong
+                      WHERE ma_bac_si = @MaBacSi", u.BacSi, tx);
+        }
+
+        if (u.DuocSi != null)
+        {
+            u.DuocSi.MaNguoiDung = u.MaNguoiDung;
+            if (u.DuocSi.MaDuocSi == 0)
+                u.DuocSi.MaDuocSi = await conn.ExecuteScalarAsync<int>(
+                    @"INSERT INTO dbo.duoc_si (ma_nguoi_dung, so_chung_chi_hanh_nghe, dang_hoat_dong)
+                      OUTPUT INSERTED.ma_duoc_si
+                      VALUES (@MaNguoiDung, @SoChungChiHanhNghe, @DangHoatDong)", u.DuocSi, tx);
+            else
+                await conn.ExecuteAsync(
+                    @"UPDATE dbo.duoc_si SET so_chung_chi_hanh_nghe = @SoChungChiHanhNghe, dang_hoat_dong = @DangHoatDong
+                      WHERE ma_duoc_si = @MaDuocSi", u.DuocSi, tx);
         }
     }
 
-    private static async Task SaveRolesAndProfilesAsync(IDbConnection conn, IDbTransaction tran, NguoiDung user)
+    /// <summary>Nạp vai trò + hồ sơ bác sĩ/dược sĩ cho cả danh sách bằng 3 truy vấn (tránh N+1).</summary>
+    private static async Task LoadRelationsAsync(SqlConnection conn, List<NguoiDung> users)
     {
-        var id = user.MaNguoiDung;
-        var roles = user.VaiTros.Select(x => x.MaVaiTro).ToArray();
+        if (users.Count == 0) return;
+        var ids = users.Select(x => x.MaNguoiDung).ToList();
 
-        await conn.ExecuteAsync(
-            "DELETE FROM nguoi_dung_vai_tro WHERE ma_nguoi_dung = @id AND ma_vai_tro NOT IN @roles",
-            new { id, roles }, tran);
+        var roles = (await conn.QueryAsync<NguoiDungVaiTro>(
+            "SELECT ma_nguoi_dung, ma_vai_tro, ngay_gan FROM dbo.nguoi_dung_vai_tro WHERE ma_nguoi_dung IN @ids", new { ids })).ToList();
+        var bacSis = (await conn.QueryAsync<BacSi>(
+            @"SELECT ma_bac_si, ma_nguoi_dung, chuyen_khoa, so_chung_chi_hanh_nghe, phi_kham, dang_hoat_dong
+              FROM dbo.bac_si WHERE ma_nguoi_dung IN @ids", new { ids })).ToDictionary(x => x.MaNguoiDung);
+        var duocSis = (await conn.QueryAsync<DuocSi>(
+            @"SELECT ma_duoc_si, ma_nguoi_dung, so_chung_chi_hanh_nghe, dang_hoat_dong
+              FROM dbo.duoc_si WHERE ma_nguoi_dung IN @ids", new { ids })).ToDictionary(x => x.MaNguoiDung);
 
-        foreach (var role in roles)
+        foreach (var u in users)
         {
-            await conn.ExecuteAsync(
-                @"IF NOT EXISTS (SELECT 1 FROM nguoi_dung_vai_tro WHERE ma_nguoi_dung = @id AND ma_vai_tro = @role)
-                      INSERT INTO nguoi_dung_vai_tro (ma_nguoi_dung, ma_vai_tro) VALUES (@id, @role)",
-                new { id, role }, tran);
-        }
-
-        if (user.BacSi is { } bs)
-        {
-            bs.MaNguoiDung = id;
-            if (bs.MaBacSi == 0)
-                bs.MaBacSi = await conn.ExecuteScalarAsync<int>(
-                    @"INSERT INTO bac_si (ma_nguoi_dung, chuyen_khoa, so_chung_chi_hanh_nghe, phi_kham, dang_hoat_dong)
-                      OUTPUT INSERTED.ma_bac_si
-                      VALUES (@MaNguoiDung, @ChuyenKhoa, @SoChungChiHanhNghe, @PhiKham, @DangHoatDong)",
-                    new { bs.MaNguoiDung, bs.ChuyenKhoa, bs.SoChungChiHanhNghe, bs.PhiKham, bs.DangHoatDong }, tran);
-            else
-                await conn.ExecuteAsync("UPDATE bac_si SET dang_hoat_dong = @DangHoatDong WHERE ma_bac_si = @MaBacSi",
-                    new { bs.DangHoatDong, bs.MaBacSi }, tran);
-        }
-
-        if (user.DuocSi is { } ds)
-        {
-            ds.MaNguoiDung = id;
-            if (ds.MaDuocSi == 0)
-                ds.MaDuocSi = await conn.ExecuteScalarAsync<int>(
-                    @"INSERT INTO duoc_si (ma_nguoi_dung, so_chung_chi_hanh_nghe, dang_hoat_dong)
-                      OUTPUT INSERTED.ma_duoc_si
-                      VALUES (@MaNguoiDung, @SoChungChiHanhNghe, @DangHoatDong)",
-                    new { ds.MaNguoiDung, ds.SoChungChiHanhNghe, ds.DangHoatDong }, tran);
-            else
-                await conn.ExecuteAsync("UPDATE duoc_si SET dang_hoat_dong = @DangHoatDong WHERE ma_duoc_si = @MaDuocSi",
-                    new { ds.DangHoatDong, ds.MaDuocSi }, tran);
+            u.VaiTros = roles.Where(r => r.MaNguoiDung == u.MaNguoiDung).ToList();
+            u.BacSi = bacSis.GetValueOrDefault(u.MaNguoiDung);
+            u.DuocSi = duocSis.GetValueOrDefault(u.MaNguoiDung);
         }
     }
 }

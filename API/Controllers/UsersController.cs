@@ -32,4 +32,19 @@ public class UsersController : BaseApiController
     [HttpPut("{id:int}")]
     public async Task<ActionResult<ResponseModel<UserModel>>> Update(int id, [FromBody] UserUpdateModel model)
         => Ok(ResponseModel.Ok(await _users.UpdateAsync(id, model), "Cập nhật thành công."));
+
+    /// <summary>Xóa mềm tài khoản.</summary>
+    [HttpDelete("{id:int}")]
+    public async Task<ActionResult<ResponseModel<object?>>> Delete(int id)
+    {
+        await _users.DeleteAsync(id);
+        return Ok(ResponseModel.Ok<object?>(null, "Đã xóa tài khoản."));
+    }
+
+    [HttpPost("{id:int}/reset-password")]
+    public async Task<ActionResult<ResponseModel<object?>>> ResetPassword(int id, [FromBody] ResetPasswordModel model)
+    {
+        await _users.ResetPasswordAsync(id, model.MatKhauMoi);
+        return Ok(ResponseModel.Ok<object?>(null, "Đã đặt lại mật khẩu."));
+    }
 }

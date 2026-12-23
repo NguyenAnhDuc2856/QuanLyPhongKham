@@ -30,5 +30,25 @@ public class BenhNhanController : BaseApiController
     public async Task<ActionResult<ResponseModel<BenhNhanModel>>> Get(int id)
         => Ok(ResponseModel.Ok(await _bn.GetByIdAsync(id)));
 
-    // TODO: API thêm (POST), sửa (PUT) bệnh nhân
+    [HttpPost]
+    [Authorize(Roles = $"{Role.Admin},{Role.LeTan}")]
+    public async Task<ActionResult<ResponseModel<BenhNhanModel>>> Create([FromBody] BenhNhanSaveModel model)
+    {
+        var created = await _bn.CreateAsync(model);
+        return CreatedAtAction(nameof(Get), new { id = created.MaBenhNhan }, ResponseModel.Ok(created, "Tạo hồ sơ bệnh nhân thành công."));
+    }
+
+    [HttpPut("{id:int}")]
+    [Authorize(Roles = $"{Role.Admin},{Role.LeTan},{Role.BacSi}")]
+    public async Task<ActionResult<ResponseModel<BenhNhanModel>>> Update(int id, [FromBody] BenhNhanSaveModel model)
+        => Ok(ResponseModel.Ok(await _bn.UpdateAsync(id, model), "Cập nhật thành công."));
+
+    /// <summary>Xóa mềm hồ sơ.</summary>
+    [HttpDelete("{id:int}")]
+    [Authorize(Roles = Role.Admin)]
+    public async Task<ActionResult<ResponseModel<object?>>> Delete(int id)
+    {
+        await _bn.DeleteAsync(id);
+        return Ok(ResponseModel.Ok<object?>(null, "Đã xóa hồ sơ bệnh nhân."));
+    }
 }

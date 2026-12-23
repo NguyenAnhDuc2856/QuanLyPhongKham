@@ -7,5 +7,7 @@ public interface IBenhNhanBusiness
     Task<PagedResult<BenhNhanModel>> SearchAsync(PagingQuery q);
     Task<BenhNhanModel> GetByIdAsync(int id);
     Task<BenhNhanModel> GetMineAsync();
-    // TODO: thêm, sửa bệnh nhân
+    Task<BenhNhanModel> CreateAsync(BenhNhanSaveModel model);
+    Task<BenhNhanModel> UpdateAsync(int id, BenhNhanSaveModel model);
+    Task DeleteAsync(int id);
 }

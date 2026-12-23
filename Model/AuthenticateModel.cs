@@ -17,6 +17,14 @@ public class RefreshTokenModel
     public string RefreshToken { get; set; } = "";
 }
 
+public class ChangePasswordModel
+{
+    [Required] public string MatKhauCu { get; set; } = "";
+
+    [Required, MinLength(8, ErrorMessage = "Mật khẩu mới tối thiểu 8 ký tự.")]
+    public string MatKhauMoi { get; set; } = "";
+}
+
 public class AuthenticateModel
 {
     public string AccessToken { get; set; } = "";

@@ -98,12 +98,40 @@ public class UserBusiness : IUserBusiness
             ApplyProfiles(u, roles, m.ChuyenKhoa, m.SoChungChiHanhNghe, m.PhiKham);
         }
 
-        await _users.UpdateAsync(u);
+        await _users.UpdateAsync(u, syncRoles: m.VaiTros != null);
         if (!u.DangHoatDong) await _sessions.RevokeAllAsync(u.MaNguoiDung);
 
         var after = u.ToModel();
         await _audit.WriteAsync("UPDATE", "NGUOI_DUNG", id.ToString(), truoc: before, sau: after);
         return after;
+    }
+
+    public async Task DeleteAsync(int id)
+    {
+        if (id == _current.UserId) throw AppException.BadRequest("Không thể xóa tài khoản của chính mình.");
+        var u = await _users.GetByIdAsync(id) ?? throw AppException.NotFound("Không tìm thấy người dùng.");
+        var before = u.ToModel();
+
+        u.DaXoa = true;                                  // soft-delete
+        u.DangHoatDong = false;
+        u.NgayCapNhat = DateTime.UtcNow;
+        await _users.UpdateAsync(u);
+        await _sessions.RevokeAllAsync(id);
+        await _audit.WriteAsync("DELETE", "NGUOI_DUNG", id.ToString(), truoc: before);
+    }
+
+    public async Task ResetPasswordAsync(int id, string matKhauMoi)
+    {
+        var u = await _users.GetByIdAsync(id) ?? throw AppException.NotFound("Không tìm thấy người dùng.");
+        if (!PasswordHelper.IsStrong(matKhauMoi)) throw AppException.BadRequest(PasswordHelper.PolicyMessage);
+
+        u.MatKhauBam = PasswordHelper.Hash(matKhauMoi);
+        u.SoLanDangNhapSai = 0;
+        u.KhoaDenLuc = null;
+        u.NgayCapNhat = DateTime.UtcNow;
+        await _users.UpdateAsync(u);
+        await _sessions.RevokeAllAsync(id);
+        await _audit.WriteAsync("RESET_PASSWORD", "NGUOI_DUNG", id.ToString());
     }
 
     // ---------------- private ----------------

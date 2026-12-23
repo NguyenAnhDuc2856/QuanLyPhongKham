@@ -4,10 +4,10 @@ using API.Middleware;
 using BLL;
 using BLL.Interfaces;
 using DAL;
+using DAL.Helper;
 using DAL.Interfaces;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc;
-using Dapper;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Model;
@@ -24,15 +24,16 @@ builder.Host.UseSerilog((ctx, lc) => lc
     .WriteTo.Console()
     .WriteTo.File("Logs/log-.txt", rollingInterval: RollingInterval.Day, retainedFileCountLimit: 30));
 
-// ---------- Kết nối SQL Server (Dapper) ----------
-var connectionString = builder.Configuration.GetConnectionString("PhongKham")
-                       ?? throw new InvalidOperationException("Thiếu chuỗi kết nối PhongKham.");
-builder.Services.AddSingleton<IDbConnectionFactory>(new DbConnectionFactory(connectionString));
+// ---------- Dapper: factory tạo kết nối SQL Server ----------
+var connStr = builder.Configuration.GetConnectionString("PhongKham")
+              ?? throw new InvalidOperationException("Thiếu ConnectionStrings:PhongKham.");
+builder.Services.AddSingleton<IDbConnectionFactory>(new SqlConnectionFactory(connStr));
 
 // ---------- DI: DAL ----------
 builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddScoped<ISessionRepository, SessionRepository>();
 builder.Services.AddScoped<IBenhNhanRepository, BenhNhanRepository>();
+builder.Services.AddScoped<IBacSiRepository, BacSiRepository>();
 builder.Services.AddScoped<IAuditLogRepository, AuditLogRepository>();
 
 // ---------- DI: BLL ----------
@@ -42,6 +43,7 @@ builder.Services.AddScoped<IAuditLogBusiness, AuditLogBusiness>();
 builder.Services.AddScoped<IAuthBusiness, AuthBusiness>();
 builder.Services.AddScoped<IUserBusiness, UserBusiness>();
 builder.Services.AddScoped<IBenhNhanBusiness, BenhNhanBusiness>();
+builder.Services.AddScoped<IBacSiBusiness, BacSiBusiness>();
 
 // ---------- JWT ----------
 builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection("Jwt"));
@@ -132,19 +134,10 @@ app.UseAuthorization();
 app.MapControllers();
 
 // Health check (có kiểm tra kết nối CSDL)
-app.MapGet("/health", async (IDbConnectionFactory factory) =>
+app.MapGet("/health", async (IDbConnectionFactory db) =>
 {
-    var dbOk = true;
-    try
-    {
-        using var conn = factory.Create();
-        await conn.ExecuteScalarAsync<int>("SELECT 1");
-    }
-    catch (Exception ex)
-    {
-        app.Logger.LogError(ex, "Không kết nối được CSDL.");
-        dbOk = false;
-    }
+    var dbOk = false;
+    try { await using var conn = await db.OpenAsync(); dbOk = true; } catch { }
     return Results.Json(new { status = dbOk ? "Healthy" : "Unhealthy", database = dbOk, time = DateTime.UtcNow },
         statusCode: dbOk ? 200 : 503);
 }).AllowAnonymous();

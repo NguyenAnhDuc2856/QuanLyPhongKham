@@ -8,5 +8,6 @@ public interface IUserBusiness
     Task<UserModel> GetByIdAsync(int id);
     Task<UserModel> CreateAsync(UserCreateModel model);
     Task<UserModel> UpdateAsync(int id, UserUpdateModel model);
-    // TODO: xóa tài khoản, đặt lại mật khẩu
+    Task DeleteAsync(int id);
+    Task ResetPasswordAsync(int id, string matKhauMoi);
 }

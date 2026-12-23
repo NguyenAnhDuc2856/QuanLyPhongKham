@@ -61,14 +61,14 @@ public class AuthBusiness : IAuthBusiness
                 user.KhoaDenLuc = now.AddMinutes(LockMinutes);
                 user.SoLanDangNhapSai = 0;
             }
-            await _users.UpdateLoginStateAsync(user);
+            await _users.UpdateAsync(user);
             await _audit.WriteAsync("LOGIN_FAILED", "AUTH", user.MaNguoiDung.ToString(), maNguoiDung: user.MaNguoiDung);
             throw AppException.Unauthorized(InvalidCredentials);
         }
 
         user.SoLanDangNhapSai = 0;
         user.KhoaDenLuc = null;
-        await _users.UpdateLoginStateAsync(user);
+        await _users.UpdateAsync(user);
         var result = await IssueTokensAsync(user);
         await _audit.WriteAsync("LOGIN", "AUTH", user.MaNguoiDung.ToString(), maNguoiDung: user.MaNguoiDung);
         return result;
@@ -77,7 +77,7 @@ public class AuthBusiness : IAuthBusiness
     public async Task<AuthenticateModel> RefreshAsync(string refreshToken)
     {
         var session = await _sessions.GetByHashAsync(Sha256(refreshToken));
-        if (session == null)
+        if (session?.NguoiDung == null)
             throw AppException.Unauthorized("Refresh token không hợp lệ.");
 
         if (session.ThuHoiLuc != null)
@@ -89,12 +89,11 @@ public class AuthBusiness : IAuthBusiness
         if (session.HetHanLuc <= DateTime.UtcNow)
             throw AppException.Unauthorized("Refresh token đã hết hạn.");
 
-        var user = await _users.GetByIdAsync(session.MaNguoiDung)
-                   ?? throw AppException.Unauthorized("Tài khoản không tồn tại.");
+        var user = session.NguoiDung;
         if (!user.DangHoatDong)
             throw AppException.Forbidden("Tài khoản đã bị vô hiệu hóa.");
 
-        await _sessions.RevokeAsync(session.MaPhien);  // xoay vòng token
+        await _sessions.RevokeAsync(session.MaPhien);   // xoay vòng token
         return await IssueTokensAsync(user);
     }
 
@@ -103,9 +102,7 @@ public class AuthBusiness : IAuthBusiness
         var session = await _sessions.GetByHashAsync(Sha256(refreshToken));
         if (session == null || session.MaNguoiDung != _current.UserId) return;
         if (session.ThuHoiLuc == null)
-        {
             await _sessions.RevokeAsync(session.MaPhien);
-        }
         await _audit.WriteAsync("LOGOUT", "AUTH", session.MaNguoiDung.ToString());
     }
 
@@ -113,6 +110,21 @@ public class AuthBusiness : IAuthBusiness
     {
         var user = await RequireCurrentUserAsync();
         return user.ToModel();
+    }
+
+    public async Task ChangePasswordAsync(ChangePasswordModel model)
+    {
+        var user = await RequireCurrentUserAsync();
+        if (!PasswordHelper.Verify(model.MatKhauCu, user.MatKhauBam))
+            throw AppException.BadRequest("Mật khẩu hiện tại không đúng.");
+        if (!PasswordHelper.IsStrong(model.MatKhauMoi))
+            throw AppException.BadRequest(PasswordHelper.PolicyMessage);
+
+        user.MatKhauBam = PasswordHelper.Hash(model.MatKhauMoi);
+        user.NgayCapNhat = DateTime.UtcNow;
+        await _users.UpdateAsync(user);
+        await _sessions.RevokeAllAsync(user.MaNguoiDung);
+        await _audit.WriteAsync("PASSWORD_CHANGE", "NGUOI_DUNG", user.MaNguoiDung.ToString());
     }
 
     // ---------------- private ----------------

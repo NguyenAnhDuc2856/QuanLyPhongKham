@@ -10,12 +10,14 @@ namespace BLL;
 public class BenhNhanBusiness : IBenhNhanBusiness
 {
     private readonly IBenhNhanRepository _repo;
+    private readonly IUserRepository _users;
     private readonly IAuditLogBusiness _audit;
     private readonly ICurrentUser _current;
 
-    public BenhNhanBusiness(IBenhNhanRepository repo, IAuditLogBusiness audit, ICurrentUser current)
+    public BenhNhanBusiness(IBenhNhanRepository repo, IUserRepository users, IAuditLogBusiness audit, ICurrentUser current)
     {
         _repo = repo;
+        _users = users;
         _audit = audit;
         _current = current;
     }
@@ -53,10 +55,89 @@ public class BenhNhanBusiness : IBenhNhanBusiness
         return bn.ToModel();
     }
 
-    // TODO: CreateAsync, UpdateAsync
+    public async Task<BenhNhanModel> CreateAsync(BenhNhanSaveModel m)
+    {
+        ValidateBusiness(m);
+        if (m.MaNguoiDung.HasValue) await ValidateLinkAsync(m.MaNguoiDung.Value, null);
+
+        var bn = new BenhNhan();
+        ApplyTo(bn, m);
+        await _repo.AddAsync(bn);
+
+        var result = bn.ToModel();
+        await _audit.WriteAsync("CREATE", "BENH_NHAN", bn.MaBenhNhan.ToString(), bn.MaBenhNhan, sau: result);
+        return result;
+    }
+
+    public async Task<BenhNhanModel> UpdateAsync(int id, BenhNhanSaveModel m)
+    {
+        ValidateBusiness(m);
+        var bn = await _repo.GetByIdAsync(id) ?? throw AppException.NotFound("Không tìm thấy bệnh nhân.");
+        var before = bn.ToModel();
+
+        if (m.MaNguoiDung.HasValue && m.MaNguoiDung != bn.MaNguoiDung)
+            await ValidateLinkAsync(m.MaNguoiDung.Value, id);
+
+        byte[]? expected = null;
+        if (!string.IsNullOrWhiteSpace(m.RowVersion))
+        {
+            try { expected = Convert.FromBase64String(m.RowVersion); }
+            catch (FormatException) { throw AppException.BadRequest("RowVersion không hợp lệ."); }
+        }
+
+        ApplyTo(bn, m);
+        bn.NgayCapNhat = DateTime.UtcNow;
+        if (!await _repo.UpdateAsync(bn, expected))    // WHERE row_version = @expected
+            throw expected != null
+                ? AppException.Conflict("Dữ liệu đã bị người khác thay đổi. Vui lòng tải lại và thử lại.")
+                : AppException.NotFound("Không tìm thấy bệnh nhân.");
+
+        var after = bn.ToModel();
+        await _audit.WriteAsync("UPDATE", "BENH_NHAN", id.ToString(), id, before, after);
+        return after;
+    }
+
+    public async Task DeleteAsync(int id)
+    {
+        var bn = await _repo.GetByIdAsync(id) ?? throw AppException.NotFound("Không tìm thấy bệnh nhân.");
+        var before = bn.ToModel();
+        bn.DaXoa = true;                                // soft-delete
+        bn.NgayCapNhat = DateTime.UtcNow;
+        await _repo.UpdateAsync(bn, null);
+        await _audit.WriteAsync("DELETE", "BENH_NHAN", id.ToString(), id, truoc: before);
+    }
 
     // ---------------- private ----------------
     private bool IsPatientOnly()
         => _current.IsInRole(Role.BenhNhan)
            && !_current.Roles.Any(r => r is Role.Admin or Role.LeTan or Role.BacSi or Role.DuocSi);
+
+    private static void ValidateBusiness(BenhNhanSaveModel m)
+    {
+        if (m.NgaySinh is null || m.NgaySinh > DateOnly.FromDateTime(DateTime.UtcNow))
+            throw AppException.BadRequest("Ngày sinh không hợp lệ.");
+    }
+
+    private async Task ValidateLinkAsync(int maNguoiDung, int? selfId)
+    {
+        _ = await _users.GetByIdAsync(maNguoiDung) ?? throw AppException.BadRequest("Tài khoản liên kết không tồn tại.");
+        if (await _repo.UserLinkedAsync(maNguoiDung, selfId))
+            throw AppException.Conflict("Tài khoản này đã liên kết với một hồ sơ bệnh nhân khác.");
+    }
+
+    private static void ApplyTo(BenhNhan bn, BenhNhanSaveModel m)
+    {
+        bn.HoTen = m.HoTen.Trim();
+        bn.NgaySinh = m.NgaySinh!.Value;
+        bn.GioiTinh = m.GioiTinh;
+        bn.SoDienThoai = TextHelper.Clean(m.SoDienThoai);
+        bn.Email = TextHelper.Clean(m.Email);
+        bn.DiaChi = TextHelper.Clean(m.DiaChi);
+        bn.SoCccd = TextHelper.Clean(m.SoCccd);
+        bn.SoTheBaoHiem = TextHelper.Clean(m.SoTheBaoHiem);
+        bn.NhomMau = TextHelper.Clean(m.NhomMau)?.ToUpperInvariant();
+        bn.TienSuBenh = TextHelper.Clean(m.TienSuBenh);
+        bn.DiUng = TextHelper.Clean(m.DiUng);
+        if (m.MaNguoiDung.HasValue) bn.MaNguoiDung = m.MaNguoiDung;
+    }
 }

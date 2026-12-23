@@ -1,17 +1,17 @@
 {
   "format": 1,
   "restore": {
-    "D:\\Download\\PhongKham_Dapper\\PhongKham\\DAL\\DAL.csproj": {}
+    "C:\\Users\\ASUS\\OneDrive\\Desktop\\PhongKham\\DAL\\DAL.csproj": {}
   },
   "projects": {
-    "D:\\Download\\PhongKham_Dapper\\PhongKham\\DAL\\DAL.csproj": {
+    "C:\\Users\\ASUS\\OneDrive\\Desktop\\PhongKham\\DAL\\DAL.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "D:\\Download\\PhongKham_Dapper\\PhongKham\\DAL\\DAL.csproj",
+        "projectUniqueName": "C:\\Users\\ASUS\\OneDrive\\Desktop\\PhongKham\\DAL\\DAL.csproj",
         "projectName": "DAL",
-        "projectPath": "D:\\Download\\PhongKham_Dapper\\PhongKham\\DAL\\DAL.csproj",
+        "projectPath": "C:\\Users\\ASUS\\OneDrive\\Desktop\\PhongKham\\DAL\\DAL.csproj",
         "packagesPath": "C:\\Users\\ASUS\\.nuget\\packages\\",
-        "outputPath": "D:\\Download\\PhongKham_Dapper\\PhongKham\\DAL\\obj\\",
+        "outputPath": "C:\\Users\\ASUS\\OneDrive\\Desktop\\PhongKham\\DAL\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
           "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
@@ -32,8 +32,8 @@
           "net9.0": {
             "targetAlias": "net9.0",
             "projectReferences": {
-              "D:\\Download\\PhongKham_Dapper\\PhongKham\\Model\\Model.csproj": {
-                "projectPath": "D:\\Download\\PhongKham_Dapper\\PhongKham\\Model\\Model.csproj"
+              "C:\\Users\\ASUS\\OneDrive\\Desktop\\PhongKham\\Model\\Model.csproj": {
+                "projectPath": "C:\\Users\\ASUS\\OneDrive\\Desktop\\PhongKham\\Model\\Model.csproj"
               }
             }
           }
@@ -83,14 +83,14 @@
         }
       }
     },
-    "D:\\Download\\PhongKham_Dapper\\PhongKham\\Model\\Model.csproj": {
+    "C:\\Users\\ASUS\\OneDrive\\Desktop\\PhongKham\\Model\\Model.csproj": {
       "version": "1.0.0",
       "restore": {
-        "projectUniqueName": "D:\\Download\\PhongKham_Dapper\\PhongKham\\Model\\Model.csproj",
+        "projectUniqueName": "C:\\Users\\ASUS\\OneDrive\\Desktop\\PhongKham\\Model\\Model.csproj",
         "projectName": "Model",
-        "projectPath": "D:\\Download\\PhongKham_Dapper\\PhongKham\\Model\\Model.csproj",
+        "projectPath": "C:\\Users\\ASUS\\OneDrive\\Desktop\\PhongKham\\Model\\Model.csproj",
         "packagesPath": "C:\\Users\\ASUS\\.nuget\\packages\\",
-        "outputPath": "D:\\Download\\PhongKham_Dapper\\PhongKham\\Model\\obj\\",
+        "outputPath": "C:\\Users\\ASUS\\OneDrive\\Desktop\\PhongKham\\Model\\obj\\",
         "projectStyle": "PackageReference",
         "fallbackFolders": [
           "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"

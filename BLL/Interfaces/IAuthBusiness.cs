@@ -8,4 +8,5 @@ public interface IAuthBusiness
     Task<AuthenticateModel> RefreshAsync(string refreshToken);
     Task LogoutAsync(string refreshToken);
     Task<UserModel> GetMeAsync();
+    Task ChangePasswordAsync(ChangePasswordModel model);
 }
