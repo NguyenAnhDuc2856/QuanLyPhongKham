@@ -31,3 +31,22 @@ DAL dùng **Dapper**, không dùng Entity Framework (theo yêu cầu giảng vi�
 | /api/bac-si GET | ✔ | ✔ | ✔ | ✔ | ✔ |
 | /api/bac-si PUT | ✔ | | | | |
 | /api/audit-logs | ✔ | | | | |
+
+## Phân hệ lịch hẹn (3.1 – 3.5)
+**Trước khi chạy:** chạy `SQL/02_lich_hen.sql` (bảng lịch sử + trigger).
+
+| API | Quyền |
+|---|---|
+| GET /api/bac-si/{id}/lich-lam-viec, lich-nghi, khung-gio?ngay= | đã đăng nhập |
+| POST/PUT/DELETE lich-lam-viec, lich-nghi | ADMIN |
+| GET /api/lich-hen, /{id}, /{id}/lich-su, /{id}/nhac-lich | ADMIN, LE_TAN: tất cả; BAC_SI, BENH_NHAN: của mình |
+| POST /api/lich-hen, PUT /{id}/doi-lich, POST /{id}/huy | ADMIN, LE_TAN, BENH_NHAN (của mình) |
+| POST /{id}/xac-nhan, check-in, vang-mat, nhac-lich/chay | ADMIN, LE_TAN |
+
+Vòng đời: `CHO_XAC_NHAN → DA_XAC_NHAN → DA_DEN → DANG_KHAM → HOAN_THANH`; hủy từ CHO/DA_XAC_NHAN;
+vắng mặt từ DA_XAC_NHAN; đổi lịch đưa về CHO_XAC_NHAN.
+
+- Giờ hẹn là giờ Việt Nam, không kèm `Z`. `thuTrongTuan`: 1 = Thứ Hai ... 7 = Chủ nhật.
+- `LichHen:KiemTraThoiDiem` đang **tắt ở Development** để test check-in/vắng mặt với lịch tương lai.
+- Email/SMS được giả lập (xem log); người nhận chứa `fail` sẽ lỗi, thử 3 lần rồi `THAT_BAI`.
+- Postman: chạy thư mục **1** (đăng nhập) rồi thư mục **7**, theo thứ tự.
