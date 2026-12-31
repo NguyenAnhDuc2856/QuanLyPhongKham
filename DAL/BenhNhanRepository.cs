@@ -11,7 +11,7 @@ public class BenhNhanRepository : IBenhNhanRepository
 {
     private const string SelectCols =
         @"ma_benh_nhan, ma_nguoi_dung, ma_ho_so, ho_ten, ngay_sinh, gioi_tinh, so_dien_thoai, email, dia_chi,
-          so_cccd, so_the_bao_hiem, nhom_mau, tien_su_benh, di_ung, ngay_tao, ngay_cap_nhat, da_xoa, row_version";
+          so_cccd, so_the_bao_hiem, nhom_mau, tien_su_benh, di_ung, benh_man_tinh, ngay_tao, ngay_cap_nhat, da_xoa, row_version";
 
     private readonly IDbConnectionFactory _db;
     public BenhNhanRepository(IDbConnectionFactory db) => _db = db;
@@ -82,10 +82,10 @@ public class BenhNhanRepository : IBenhNhanRepository
         bn.MaBenhNhan = await conn.ExecuteScalarAsync<int>(
             @"INSERT INTO dbo.benh_nhan
                 (ma_nguoi_dung, ma_ho_so, ho_ten, ngay_sinh, gioi_tinh, so_dien_thoai, email, dia_chi, so_cccd,
-                 so_the_bao_hiem, nhom_mau, tien_su_benh, di_ung, ngay_tao, da_xoa)
+                 so_the_bao_hiem, nhom_mau, tien_su_benh, di_ung, benh_man_tinh, ngay_tao, da_xoa)
               OUTPUT INSERTED.ma_benh_nhan
               VALUES (@MaNguoiDung, @MaHoSo, @HoTen, @NgaySinh, @GioiTinh, @SoDienThoai, @Email, @DiaChi, @SoCccd,
-                      @SoTheBaoHiem, @NhomMau, @TienSuBenh, @DiUng, @NgayTao, 0)", bn, tx);
+                      @SoTheBaoHiem, @NhomMau, @TienSuBenh, @DiUng, @BenhManTinh, @NgayTao, 0)", bn, tx);
 
         bn.MaHoSo = $"BN{bn.MaBenhNhan:D6}";
         bn.RowVersion = await conn.ExecuteScalarAsync<byte[]>(
@@ -101,7 +101,7 @@ public class BenhNhanRepository : IBenhNhanRepository
                     SET ma_nguoi_dung = @MaNguoiDung, ho_ten = @HoTen, ngay_sinh = @NgaySinh, gioi_tinh = @GioiTinh,
                         so_dien_thoai = @SoDienThoai, email = @Email, dia_chi = @DiaChi, so_cccd = @SoCccd,
                         so_the_bao_hiem = @SoTheBaoHiem, nhom_mau = @NhomMau, tien_su_benh = @TienSuBenh,
-                        di_ung = @DiUng, ngay_cap_nhat = @NgayCapNhat, da_xoa = @DaXoa
+                        di_ung = @DiUng, benh_man_tinh = @BenhManTinh, ngay_cap_nhat = @NgayCapNhat, da_xoa = @DaXoa
                     WHERE ma_benh_nhan = @MaBenhNhan AND da_xoa = 0";
         var p = new DynamicParameters(bn);
         if (expectedRowVersion != null)

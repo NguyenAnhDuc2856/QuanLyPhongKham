@@ -35,6 +35,7 @@ internal static class Mapper
         NhomMau = b.NhomMau,
         TienSuBenh = b.TienSuBenh,
         DiUng = b.DiUng,
+        BenhManTinh = b.BenhManTinh,
         NgayTao = b.NgayTao,
         NgayCapNhat = b.NgayCapNhat,
         RowVersion = Convert.ToBase64String(b.RowVersion)

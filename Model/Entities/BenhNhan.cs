@@ -16,6 +16,7 @@ public class BenhNhan
     public string? NhomMau { get; set; }
     public string? TienSuBenh { get; set; }
     public string? DiUng { get; set; }
+    public string? BenhManTinh { get; set; }
     public DateTime NgayTao { get; set; } = DateTime.UtcNow;
     public DateTime? NgayCapNhat { get; set; }
     public bool DaXoa { get; set; }
