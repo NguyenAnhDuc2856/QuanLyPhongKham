@@ -27,7 +27,7 @@ public class BenhNhanBusiness : IBenhNhanBusiness
         var (items, total) = await _repo.SearchAsync(q);
         return new PagedResult<BenhNhanModel>
         {
-            Items = items.Select(x => x.ToModel()).ToList(),
+            Items = items.Select(x => Che(x.ToModel())).ToList(),
             Total = total,
             Page = Math.Max(q.Page, 1),
             PageSize = q.Take
@@ -43,7 +43,7 @@ public class BenhNhanBusiness : IBenhNhanBusiness
             throw AppException.Forbidden("Bạn chỉ được xem hồ sơ của chính mình.");
 
         await _audit.WriteAsync("VIEW", "BENH_NHAN", id.ToString(), maBenhNhan: id);   // truy cập dữ liệu y tế
-        return bn.ToModel();
+        return Che(bn.ToModel());
     }
 
     public async Task<BenhNhanModel> GetMineAsync()
@@ -65,8 +65,8 @@ public class BenhNhanBusiness : IBenhNhanBusiness
         await _repo.AddAsync(bn);
 
         var result = bn.ToModel();
-        await _audit.WriteAsync("CREATE", "BENH_NHAN", bn.MaBenhNhan.ToString(), bn.MaBenhNhan, sau: result);
-        return result;
+        await _audit.WriteAsync("CREATE", "BENH_NHAN", bn.MaBenhNhan.ToString(), bn.MaBenhNhan, sau: An(bn.ToModel()));
+        return Che(result);
     }
 
     public async Task<BenhNhanModel> UpdateAsync(int id, BenhNhanSaveModel m)
@@ -85,7 +85,10 @@ public class BenhNhanBusiness : IBenhNhanBusiness
             catch (FormatException) { throw AppException.BadRequest("RowVersion không hợp lệ."); }
         }
 
+        var (tienSu, diUng, manTinh) = (bn.TienSuBenh, bn.DiUng, bn.BenhManTinh);
         ApplyTo(bn, m);
+        // Chỉ bác sĩ được sửa nội dung chuyên môn; vai trò khác giữ nguyên giá trị cũ
+        if (!_current.IsInRole(Role.BacSi)) (bn.TienSuBenh, bn.DiUng, bn.BenhManTinh) = (tienSu, diUng, manTinh);
         bn.NgayCapNhat = DateTime.UtcNow;
         if (!await _repo.UpdateAsync(bn, expected))    // WHERE row_version = @expected
             throw expected != null
@@ -93,8 +96,8 @@ public class BenhNhanBusiness : IBenhNhanBusiness
                 : AppException.NotFound("Không tìm thấy bệnh nhân.");
 
         var after = bn.ToModel();
-        await _audit.WriteAsync("UPDATE", "BENH_NHAN", id.ToString(), id, before, after);
-        return after;
+        await _audit.WriteAsync("UPDATE", "BENH_NHAN", id.ToString(), id, An(before), An(bn.ToModel()));
+        return Che(after);
     }
 
     public async Task DeleteAsync(int id)
@@ -104,10 +107,26 @@ public class BenhNhanBusiness : IBenhNhanBusiness
         bn.DaXoa = true;                                // soft-delete
         bn.NgayCapNhat = DateTime.UtcNow;
         await _repo.UpdateAsync(bn, null);
-        await _audit.WriteAsync("DELETE", "BENH_NHAN", id.ToString(), id, truoc: before);
+        await _audit.WriteAsync("DELETE", "BENH_NHAN", id.ToString(), id, truoc: An(before));
     }
 
     // ---------------- private ----------------
+    // Lễ tân/Admin không xem nội dung chuyên môn; dược sĩ chỉ cần dị ứng và bệnh mạn tính
+    private BenhNhanModel Che(BenhNhanModel m)
+    {
+        if (_current.IsInRole(Role.BacSi) || IsPatientOnly()) return m;
+        m.TienSuBenh = null;
+        if (!_current.IsInRole(Role.DuocSi)) m.DiUng = m.BenhManTinh = null;
+        return m;
+    }
+
+    // Không đưa nội dung chuyên môn vào nhật ký (admin đọc được nhật ký)
+    private static BenhNhanModel An(BenhNhanModel m)
+    {
+        m.TienSuBenh = m.DiUng = m.BenhManTinh = null;
+        return m;
+    }
+
     private bool IsPatientOnly()
         => _current.IsInRole(Role.BenhNhan)
            && !_current.Roles.Any(r => r is Role.Admin or Role.LeTan or Role.BacSi or Role.DuocSi);
@@ -138,6 +157,7 @@ public class BenhNhanBusiness : IBenhNhanBusiness
         bn.NhomMau = TextHelper.Clean(m.NhomMau)?.ToUpperInvariant();
         bn.TienSuBenh = TextHelper.Clean(m.TienSuBenh);
         bn.DiUng = TextHelper.Clean(m.DiUng);
+        bn.BenhManTinh = TextHelper.Clean(m.BenhManTinh);
         if (m.MaNguoiDung.HasValue) bn.MaNguoiDung = m.MaNguoiDung;
     }
 }

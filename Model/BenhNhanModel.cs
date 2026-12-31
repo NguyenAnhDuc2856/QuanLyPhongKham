@@ -18,6 +18,7 @@ public class BenhNhanModel
     public string? NhomMau { get; set; }
     public string? TienSuBenh { get; set; }
     public string? DiUng { get; set; }
+    public string? BenhManTinh { get; set; }
     public DateTime NgayTao { get; set; }
     public DateTime? NgayCapNhat { get; set; }
     /// <summary>Base64 của rowversion - gửi lại khi cập nhật để chống ghi đè.</summary>
@@ -46,6 +47,7 @@ public class BenhNhanSaveModel
     public string? NhomMau { get; set; }
     public string? TienSuBenh { get; set; }
     public string? DiUng { get; set; }
+    public string? BenhManTinh { get; set; }
 
     /// <summary>Liên kết tài khoản bệnh nhân (tuỳ chọn).</summary>
     public int? MaNguoiDung { get; set; }
